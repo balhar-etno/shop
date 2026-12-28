@@ -197,9 +197,6 @@ export function ContactsView({ onBackToCatalog }: ContactsViewProps) {
               <span className="bc-channel-value">
                 {CONTACTS.instagramHandle}
               </span>
-              <span className="bc-channel-note">
-                Для быстрой связи лучше писать в WhatsApp или Telegram
-              </span>
             </span>
           </a>
         </section>
@@ -453,9 +450,9 @@ const CONTACTS_STYLES = `
 
 .bc-channel-card {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
-  padding: 16px;
+  padding: 14px 16px;
   border-radius: 14px;
   border: 1px solid var(--b-border);
   background: var(--b-surface);
@@ -514,13 +511,6 @@ const CONTACTS_STYLES = `
   font-weight: 700;
   color: var(--b-ink);
   word-break: break-word;
-}
-
-.bc-channel-note {
-  margin-top: 4px;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--b-muted);
 }
 
 .bc-location-grid {
