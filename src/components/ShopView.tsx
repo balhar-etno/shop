@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import type {
   CartEntry,
+  ContactChannel,
   OrderInsert,
   ProductAngle,
   ProductItem,
@@ -9,6 +10,7 @@ import type {
 } from '../types';
 
 const PAGE_SIZE = 24;
+const MAX_ITEM_QUANTITY = 99;
 const CART_STORAGE_KEY = 'balhar_storefront_cart_v1';
 
 const PRODUCT_COLUMNS =
@@ -65,6 +67,20 @@ function sanitizeSearchTerm(raw: string): string {
   return raw.trim().replace(/[,()]/g, ' ').replace(/\s+/g, ' ');
 }
 
+function getItemOrderSplit(quantity: number, stock: number) {
+  const safeStock = Math.max(Number.isFinite(stock) ? stock : 0, 0);
+  const inStockQty = Math.min(quantity, safeStock);
+  const preorderQty = Math.max(0, quantity - safeStock);
+  return { inStockQty, preorderQty };
+}
+
+function formatPreorderNote(inStockQty: number, preorderQty: number): string {
+  if (inStockQty === 0) {
+    return `Под заказ: ${preorderQty} шт.`;
+  }
+  return `В наличии: ${inStockQty} шт. · Под заказ: ${preorderQty} шт.`;
+}
+
 function loadCartFromStorage(): CartEntry[] {
   if (typeof window === 'undefined') {
     return [];
@@ -78,21 +94,28 @@ function loadCartFromStorage(): CartEntry[] {
     if (!Array.isArray(parsed)) {
       return [];
     }
-    return parsed.filter((entry): entry is CartEntry => {
-      if (!entry || typeof entry !== 'object') {
-        return false;
-      }
-      const candidate = entry as Partial<CartEntry>;
-      return (
-        Boolean(candidate.product) &&
-        typeof candidate.product?.id === 'string' &&
-        typeof candidate.product?.name === 'string' &&
-        typeof candidate.product?.price === 'number' &&
-        typeof candidate.product?.stock === 'number' &&
-        typeof candidate.quantity === 'number' &&
-        candidate.quantity > 0
-      );
-    });
+    return parsed
+      .filter((entry): entry is CartEntry => {
+        if (!entry || typeof entry !== 'object') {
+          return false;
+        }
+        const candidate = entry as Partial<CartEntry>;
+        return (
+          Boolean(candidate.product) &&
+          typeof candidate.product?.id === 'string' &&
+          typeof candidate.product?.name === 'string' &&
+          typeof candidate.product?.price === 'number' &&
+          typeof candidate.product?.stock === 'number' &&
+          typeof candidate.quantity === 'number' &&
+          Number.isFinite(candidate.quantity) &&
+          candidate.quantity > 0
+        );
+      })
+      .map((entry) => ({
+        ...entry,
+        quantity: Math.min(Math.floor(entry.quantity), MAX_ITEM_QUANTITY),
+      }))
+      .filter((entry) => entry.quantity > 0);
   } catch {
     return [];
   }
@@ -126,6 +149,8 @@ export function ShopView() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [deliveryCity, setDeliveryCity] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [contactChannel, setContactChannel] =
+    useState<ContactChannel>('whatsapp');
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [orderSuccess, setOrderSuccess] = useState(false);
@@ -272,27 +297,33 @@ export function ShopView() {
     [cart]
   );
 
+  const hasPreorder = useMemo(
+    () =>
+      cart.some(
+        (entry) =>
+          getItemOrderSplit(entry.quantity, entry.product.stock).preorderQty > 0
+      ),
+    [cart]
+  );
+
   const openProductModal = (product: ProductItem) => {
     setActiveProduct(product);
     setActiveAngleIndex(0);
   };
 
   const addToCart = (product: ProductItem) => {
-    if (product.stock <= 0) {
-      return;
-    }
     setOrderSuccess(false);
     setCart((prev) => {
       const existing = prev.find((item) => item.product.id === product.id);
       if (existing) {
-        if (existing.quantity >= product.stock) {
+        if (existing.quantity >= MAX_ITEM_QUANTITY) {
           return prev;
         }
         return prev.map((item) =>
           item.product.id === product.id
             ? {
                 product,
-                quantity: Math.min(item.quantity + 1, product.stock),
+                quantity: Math.min(item.quantity + 1, MAX_ITEM_QUANTITY),
               }
             : item
         );
@@ -310,10 +341,7 @@ export function ShopView() {
         if (nextQuantity <= 0) {
           return [];
         }
-        const clamped = Math.min(nextQuantity, Math.max(0, entry.product.stock));
-        if (clamped <= 0) {
-          return [];
-        }
+        const clamped = Math.min(nextQuantity, MAX_ITEM_QUANTITY);
         return [{ ...entry, quantity: clamped }];
       })
     );
@@ -363,15 +391,26 @@ export function ShopView() {
       customer_phone: phone,
       delivery_city: city,
       delivery_address: address,
-      items: cart.map((entry) => ({
-        product_id: entry.product.id,
-        sku: entry.product.sku,
-        name: entry.product.name,
-        price: entry.product.price,
-        quantity: entry.quantity,
-      })),
+      items: cart.map((entry) => {
+        const { inStockQty, preorderQty } = getItemOrderSplit(
+          entry.quantity,
+          entry.product.stock
+        );
+        return {
+          product_id: entry.product.id,
+          sku: entry.product.sku,
+          name: entry.product.name,
+          price: entry.product.price,
+          quantity: entry.quantity,
+          in_stock_qty: inStockQty,
+          preorder_qty: preorderQty,
+          is_preorder: preorderQty > 0,
+        };
+      }),
       subtotal: cartSubtotal,
       status: 'new',
+      has_preorder: hasPreorder,
+      contact_channel: hasPreorder ? contactChannel : null,
     };
 
     setSubmittingOrder(true);
@@ -389,6 +428,7 @@ export function ShopView() {
       setCustomerPhone('');
       setDeliveryCity('');
       setDeliveryAddress('');
+      setContactChannel('whatsapp');
       setOrderSuccess(true);
     } catch (err) {
       setOrderError(
@@ -596,7 +636,7 @@ export function ShopView() {
               const anglesCount = getProductAngles(product).length;
               const inCartQty = cartQuantityMap.get(product.id) ?? 0;
               const outOfStock = product.stock <= 0;
-              const reachedStockLimit = inCartQty >= product.stock;
+              const reachedMaxLimit = inCartQty >= MAX_ITEM_QUANTITY;
 
               return (
                 <article key={product.id} className="balhar-card">
@@ -650,11 +690,11 @@ export function ShopView() {
                         </div>
                         <div
                           className={`balhar-stock ${
-                            outOfStock ? 'is-empty' : ''
+                            outOfStock ? 'is-preorder' : ''
                           }`}
                         >
                           {outOfStock
-                            ? 'Нет в наличии'
+                            ? 'Нет в наличии · Под заказ'
                             : `В наличии: ${product.stock} шт.`}
                         </div>
                       </div>
@@ -675,7 +715,7 @@ export function ShopView() {
                           <button
                             type="button"
                             className="balhar-qty-btn"
-                            disabled={reachedStockLimit}
+                            disabled={reachedMaxLimit}
                             onClick={() =>
                               updateCartQuantity(product.id, inCartQty + 1)
                             }
@@ -687,11 +727,14 @@ export function ShopView() {
                       ) : (
                         <button
                           type="button"
-                          className="balhar-btn balhar-btn-primary"
-                          disabled={outOfStock}
+                          className={`balhar-btn ${
+                            outOfStock
+                              ? 'balhar-btn-preorder'
+                              : 'balhar-btn-primary'
+                          }`}
                           onClick={() => addToCart(product)}
                         >
-                          {outOfStock ? 'Раскуплено' : 'В корзину'}
+                          {outOfStock ? 'Под заказ' : 'В корзину'}
                         </button>
                       )}
                     </div>
@@ -856,11 +899,11 @@ export function ShopView() {
                   </span>
                   <span
                     className={`balhar-stock ${
-                      activeProduct.stock <= 0 ? 'is-empty' : ''
+                      activeProduct.stock <= 0 ? 'is-preorder' : ''
                     }`}
                   >
                     {activeProduct.stock <= 0
-                      ? 'Нет в наличии'
+                      ? 'Нет в наличии · Под заказ'
                       : `В наличии: ${activeProduct.stock} шт.`}
                   </span>
                 </div>
@@ -893,53 +936,69 @@ export function ShopView() {
                     const inCartQty =
                       cartQuantityMap.get(activeProduct.id) ?? 0;
                     const outOfStock = activeProduct.stock <= 0;
-                    const reachedLimit = inCartQty >= activeProduct.stock;
+                    const reachedMaxLimit = inCartQty >= MAX_ITEM_QUANTITY;
+                    const { inStockQty, preorderQty } = getItemOrderSplit(
+                      inCartQty,
+                      activeProduct.stock
+                    );
 
                     if (inCartQty > 0) {
                       return (
-                        <div className="balhar-modal-cart-controls">
-                          <div className="balhar-qty-inline">
+                        <div className="balhar-modal-cart-wrap">
+                          <div className="balhar-modal-cart-controls">
+                            <div className="balhar-qty-inline">
+                              <button
+                                type="button"
+                                className="balhar-qty-btn"
+                                onClick={() =>
+                                  updateCartQuantity(
+                                    activeProduct.id,
+                                    inCartQty - 1
+                                  )
+                                }
+                                aria-label="Уменьшить количество"
+                              >
+                                −
+                              </button>
+                              <span className="balhar-qty-value">
+                                {inCartQty}
+                              </span>
+                              <button
+                                type="button"
+                                className="balhar-qty-btn"
+                                disabled={reachedMaxLimit}
+                                onClick={() =>
+                                  updateCartQuantity(
+                                    activeProduct.id,
+                                    inCartQty + 1
+                                  )
+                                }
+                                aria-label="Увеличить количество"
+                              >
+                                +
+                              </button>
+                            </div>
                             <button
                               type="button"
-                              className="balhar-qty-btn"
-                              onClick={() =>
-                                updateCartQuantity(
-                                  activeProduct.id,
-                                  inCartQty - 1
-                                )
-                              }
-                              aria-label="Уменьшить количество"
+                              className="balhar-btn balhar-btn-secondary"
+                              onClick={() => {
+                                setActiveProduct(null);
+                                setIsCartOpen(true);
+                              }}
                             >
-                              −
-                            </button>
-                            <span className="balhar-qty-value">
-                              {inCartQty}
-                            </span>
-                            <button
-                              type="button"
-                              className="balhar-qty-btn"
-                              disabled={reachedLimit}
-                              onClick={() =>
-                                updateCartQuantity(
-                                  activeProduct.id,
-                                  inCartQty + 1
-                                )
-                              }
-                              aria-label="Увеличить количество"
-                            >
-                              +
+                              Перейти в корзину
                             </button>
                           </div>
-                          <button
-                            type="button"
-                            className="balhar-btn balhar-btn-secondary"
-                            onClick={() => {
-                              setActiveProduct(null);
-                              setIsCartOpen(true);
-                            }}
-                          >
-                            Перейти в корзину
-                          </button>
+                          {preorderQty > 0 && (
+                            <div className="balhar-preorder-note">
+                              {formatPreorderNote(inStockQty, preorderQty)}
+                            </div>
+                          )}
+                          {reachedMaxLimit && (
+                            <div className="balhar-stock-limit-note">
+                              Максимум {MAX_ITEM_QUANTITY} шт. на позицию
+                            </div>
+                          )}
                         </div>
                       );
                     }
@@ -947,13 +1006,14 @@ export function ShopView() {
                     return (
                       <button
                         type="button"
-                        className="balhar-btn balhar-btn-primary balhar-btn-lg"
-                        disabled={outOfStock}
+                        className={`balhar-btn balhar-btn-lg ${
+                          outOfStock
+                            ? 'balhar-btn-preorder'
+                            : 'balhar-btn-primary'
+                        }`}
                         onClick={() => addToCart(activeProduct)}
                       >
-                        {outOfStock
-                          ? 'Нет в наличии'
-                          : 'Добавить в корзину'}
+                        {outOfStock ? 'Под заказ' : 'Добавить в корзину'}
                       </button>
                     );
                   })()}
@@ -1027,7 +1087,11 @@ export function ShopView() {
                   <ul className="balhar-cart-list">
                     {cart.map((entry) => {
                       const thumb = getPrimaryImage(entry.product);
-                      const atLimit = entry.quantity >= entry.product.stock;
+                      const atLimit = entry.quantity >= MAX_ITEM_QUANTITY;
+                      const { inStockQty, preorderQty } = getItemOrderSplit(
+                        entry.quantity,
+                        entry.product.stock
+                      );
 
                       return (
                         <li
@@ -1104,10 +1168,15 @@ export function ShopView() {
                               </div>
                             </div>
 
+                            {preorderQty > 0 && (
+                              <div className="balhar-preorder-note">
+                                {formatPreorderNote(inStockQty, preorderQty)}
+                              </div>
+                            )}
+
                             {atLimit && (
                               <div className="balhar-stock-limit-note">
-                                Достигнут максимум наличия ({entry.product.stock}{' '}
-                                шт.)
+                                Максимум {MAX_ITEM_QUANTITY} шт. на позицию
                               </div>
                             )}
                           </div>
@@ -1179,6 +1248,50 @@ export function ShopView() {
                         placeholder="Улица, дом, квартира или адрес ПВЗ"
                       />
                     </label>
+
+                    {hasPreorder && (
+                      <div className="balhar-preorder-box">
+                        <p className="balhar-preorder-box-text">
+                          В заказе есть изделия под заказ. Мы свяжемся с вами,
+                          назовём примерные сроки готовности и уточним условия
+                          (с предоплатой или без). Когда заказ будет готов,
+                          сообщим выбранным способом.
+                        </p>
+                        <fieldset className="balhar-channel-fieldset">
+                          <legend>Удобный способ связи</legend>
+                          <div className="balhar-channel-toggle">
+                            <label
+                              className={`balhar-channel-option ${
+                                contactChannel === 'whatsapp' ? 'is-active' : ''
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name="contact_channel"
+                                value="whatsapp"
+                                checked={contactChannel === 'whatsapp'}
+                                onChange={() => setContactChannel('whatsapp')}
+                              />
+                              <span>WhatsApp</span>
+                            </label>
+                            <label
+                              className={`balhar-channel-option ${
+                                contactChannel === 'phone' ? 'is-active' : ''
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name="contact_channel"
+                                value="phone"
+                                checked={contactChannel === 'phone'}
+                                onChange={() => setContactChannel('phone')}
+                              />
+                              <span>Телефон</span>
+                            </label>
+                          </div>
+                        </fieldset>
+                      </div>
+                    )}
 
                     <button
                       type="submit"
@@ -1563,6 +1676,17 @@ const SHOP_STYLES = `
   color: var(--b-muted);
 }
 
+.balhar-stock.is-preorder {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .balhar-btn {
   display: inline-flex;
   align-items: center;
@@ -1588,6 +1712,15 @@ const SHOP_STYLES = `
 
 .balhar-btn-primary:hover:not(:disabled) {
   background: var(--b-accent-hover);
+}
+
+.balhar-btn-preorder {
+  background: #92400e;
+  color: #fff;
+}
+
+.balhar-btn-preorder:hover:not(:disabled) {
+  background: #78350f;
 }
 
 .balhar-btn-secondary {
@@ -1910,6 +2043,12 @@ const SHOP_STYLES = `
   padding-top: 8px;
 }
 
+.balhar-modal-cart-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .balhar-modal-cart-controls {
   display: flex;
   align-items: center;
@@ -2028,7 +2167,89 @@ const SHOP_STYLES = `
 .balhar-stock-limit-note {
   margin-top: 6px;
   font-size: 11px;
-  color: var(--b-accent);
+  color: var(--b-muted);
+}
+
+.balhar-preorder-note {
+  margin-top: 6px;
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.balhar-preorder-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.balhar-preorder-box-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #78350f;
+}
+
+.balhar-channel-fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.balhar-channel-fieldset legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--b-ink);
+}
+
+.balhar-channel-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.balhar-channel-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid #fcd34d;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--b-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.balhar-channel-option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.balhar-channel-option.is-active {
+  background: #92400e;
+  border-color: #92400e;
+  color: #fff;
+}
+
+.balhar-channel-option:focus-within {
+  outline: 2px solid rgba(146, 64, 14, 0.35);
+  outline-offset: 1px;
 }
 
 .balhar-cart-summary {

@@ -23,12 +23,17 @@ export interface CartEntry {
   quantity: number;
 }
 
+export type ContactChannel = 'whatsapp' | 'phone';
+
 export interface OrderItem {
   product_id: string;
   sku: string | null;
   name: string;
   price: number;
   quantity: number;
+  in_stock_qty?: number;
+  preorder_qty?: number;
+  is_preorder?: boolean;
 }
 
 export interface OrderInsert {
@@ -39,4 +44,6 @@ export interface OrderInsert {
   items: OrderItem[];
   subtotal: number;
   status: 'new';
+  has_preorder: boolean;
+  contact_channel: ContactChannel | null;
 }

@@ -20,3 +20,4 @@
 - [x] Шаг 3. Собрать `src/components/ShopView.tsx` (сетка с пагинацией по 24, фильтры, просмотр ракурсов и характеристик, корзина с лимитом по `stock`, отправка заказа в `orders`).
 - [x] Шаг 4. Подключить `ShopView` в `src/App.tsx`, проверить локальную сборку `npm run build`.
 - [x] Шаг 5. Добавить `public/.nojekyll` и `.github/workflows/deploy.yml` для деплоя на GitHub Pages.
+- [x] Шаг 6 — Оформление товаров под заказ
