@@ -21,3 +21,4 @@
 - [x] Шаг 4. Подключить `ShopView` в `src/App.tsx`, проверить локальную сборку `npm run build`.
 - [x] Шаг 5. Добавить `public/.nojekyll` и `.github/workflows/deploy.yml` для деплоя на GitHub Pages.
 - [x] Шаг 6 — Оформление товаров под заказ
+- [x] Шаг 7 — Страница «Контакты» и карта мастерской
