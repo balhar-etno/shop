@@ -13,6 +13,17 @@ const PAGE_SIZE = 24;
 const MAX_ITEM_QUANTITY = 99;
 const CART_STORAGE_KEY = 'balhar_storefront_cart_v1';
 
+const CITY_OPTIONS = [
+  'Самовывоз',
+  'Махачкала',
+  'Каспийск',
+  'Избербаш',
+  'Дербент',
+  'Другой',
+] as const;
+
+type CityOption = (typeof CITY_OPTIONS)[number];
+
 const PRODUCT_COLUMNS =
   'id, sku, name, group, price, stock, image, images, specs, description';
 
@@ -147,7 +158,9 @@ export function ShopView() {
   // Checkout state
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
-  const [deliveryCity, setDeliveryCity] = useState('');
+  const [selectedCityOption, setSelectedCityOption] =
+    useState<CityOption | null>(null);
+  const [customCity, setCustomCity] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [contactChannel, setContactChannel] =
     useState<ContactChannel>('whatsapp');
@@ -367,6 +380,13 @@ export function ShopView() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const showAddressField =
+    selectedCityOption !== null && selectedCityOption !== 'Самовывоз';
+
+  const handleCityChipClick = (option: CityOption) => {
+    setSelectedCityOption((prev) => (prev === option ? null : option));
+  };
+
   const handleOrderSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setOrderError(null);
@@ -376,18 +396,25 @@ export function ShopView() {
       return;
     }
 
-    const name = customerName.trim();
     const phone = customerPhone.trim();
-    const city = deliveryCity.trim();
-    const address = deliveryAddress.trim();
-
-    if (!name || !phone || !city || !address) {
-      setOrderError('Пожалуйста, заполните все поля доставки.');
+    if (!phone) {
+      setOrderError('Пожалуйста, укажите номер телефона.');
       return;
     }
 
+    const name = customerName.trim();
+    let city: string | null = null;
+    if (selectedCityOption === 'Самовывоз') {
+      city = 'Самовывоз';
+    } else if (selectedCityOption === 'Другой') {
+      city = customCity.trim() || null;
+    } else if (selectedCityOption !== null) {
+      city = selectedCityOption;
+    }
+    const address = showAddressField ? deliveryAddress.trim() || null : null;
+
     const payload: OrderInsert = {
-      customer_name: name,
+      customer_name: name || null,
       customer_phone: phone,
       delivery_city: city,
       delivery_address: address,
@@ -426,7 +453,8 @@ export function ShopView() {
       setCart([]);
       setCustomerName('');
       setCustomerPhone('');
-      setDeliveryCity('');
+      setSelectedCityOption(null);
+      setCustomCity('');
       setDeliveryAddress('');
       setContactChannel('whatsapp');
       setOrderSuccess(true);
@@ -468,7 +496,7 @@ export function ShopView() {
               🏺
             </span>
             <div>
-              <h1 className="balhar-brand-title">Мастерская «Балхар»</h1>
+              <h1 className="balhar-brand-title">Этномастерская «Балхар»</h1>
               <p className="balhar-brand-subtitle">
                 Авторская керамика ручной работы
               </p>
@@ -1206,48 +1234,82 @@ export function ShopView() {
                     )}
 
                     <label className="balhar-field">
-                      <span>Имя и фамилия *</span>
-                      <input
-                        type="text"
-                        required
-                        value={customerName}
-                        onChange={(e) => setCustomerName(e.target.value)}
-                        placeholder="Например, Аминат Магомедова"
-                      />
-                    </label>
-
-                    <label className="balhar-field">
                       <span>Телефон *</span>
                       <input
                         type="tel"
                         required
+                        autoComplete="tel"
+                        aria-describedby="balhar-phone-hint"
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
                         placeholder="+7 (999) 000-00-00"
                       />
+                      <span id="balhar-phone-hint" className="balhar-field-hint">
+                        Перезвоним или напишем, чтобы уточнить детали и
+                        доставку.
+                      </span>
                     </label>
 
                     <label className="balhar-field">
-                      <span>Город доставки *</span>
+                      <span>Имя (необязательно)</span>
                       <input
                         type="text"
-                        required
-                        value={deliveryCity}
-                        onChange={(e) => setDeliveryCity(e.target.value)}
-                        placeholder="Махачкала"
+                        autoComplete="name"
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        placeholder="Например, Аминат"
                       />
                     </label>
 
-                    <label className="balhar-field">
-                      <span>Адрес доставки или пункт выдачи *</span>
-                      <textarea
-                        rows={2}
-                        required
-                        value={deliveryAddress}
-                        onChange={(e) => setDeliveryAddress(e.target.value)}
-                        placeholder="Улица, дом, квартира или адрес ПВЗ"
-                      />
-                    </label>
+                    <fieldset className="balhar-city-fieldset">
+                      <legend>Получение / город (необязательно)</legend>
+                      <div className="balhar-city-chips">
+                        {CITY_OPTIONS.map((option) => {
+                          const isActive = selectedCityOption === option;
+                          return (
+                            <button
+                              key={option}
+                              type="button"
+                              className={`balhar-city-chip ${
+                                isActive ? 'is-active' : ''
+                              }`}
+                              aria-pressed={isActive}
+                              onClick={() => handleCityChipClick(option)}
+                            >
+                              {option}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+
+                    {selectedCityOption === 'Другой' && (
+                      <label className="balhar-field">
+                        <span>Укажите город</span>
+                        <input
+                          type="text"
+                          autoComplete="address-level2"
+                          value={customCity}
+                          onChange={(e) => setCustomCity(e.target.value)}
+                          placeholder="Например, Москва"
+                        />
+                      </label>
+                    )}
+
+                    {showAddressField && (
+                      <label className="balhar-field">
+                        <span>
+                          Адрес доставки или пункт выдачи (необязательно)
+                        </span>
+                        <textarea
+                          rows={2}
+                          autoComplete="street-address"
+                          value={deliveryAddress}
+                          onChange={(e) => setDeliveryAddress(e.target.value)}
+                          placeholder="Улица, дом, квартира или адрес ПВЗ"
+                        />
+                      </label>
+                    )}
 
                     {hasPreorder && (
                       <div className="balhar-preorder-box">
@@ -2296,6 +2358,70 @@ const SHOP_STYLES = `
 .balhar-field textarea:focus {
   outline: 2px solid rgba(166, 75, 42, 0.25);
   border-color: var(--b-accent);
+}
+
+.balhar-field-hint {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--b-muted);
+}
+
+.balhar-city-fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.balhar-city-fieldset legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--b-ink);
+}
+
+.balhar-city-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.balhar-city-chip {
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--b-border);
+  background: var(--b-surface);
+  color: var(--b-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.balhar-city-chip:hover {
+  border-color: var(--b-accent);
+  background: var(--b-surface-alt);
+}
+
+.balhar-city-chip:focus-visible {
+  outline: 2px solid rgba(166, 75, 42, 0.35);
+  outline-offset: 2px;
+}
+
+.balhar-city-chip.is-active {
+  background: var(--b-accent);
+  border-color: var(--b-accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.balhar-city-chip.is-active:hover {
+  background: var(--b-accent-hover);
+  border-color: var(--b-accent-hover);
 }
 
 .balhar-empty-cart,

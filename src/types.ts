@@ -37,10 +37,10 @@ export interface OrderItem {
 }
 
 export interface OrderInsert {
-  customer_name: string;
+  customer_name: string | null;
   customer_phone: string;
-  delivery_city: string;
-  delivery_address: string;
+  delivery_city: string | null;
+  delivery_address: string | null;
   items: OrderItem[];
   subtotal: number;
   status: 'new';

@@ -1,4 +1,4 @@
-﻿# Витрина интернет-магазина мастерской «Балхар» (GitHub Pages + Supabase)
+﻿# Витрина интернет-магазина — Этномастерская «Балхар» (GitHub Pages + Supabase)
 
 ## Стек и архитектура
 - Фронтенд: Vite + React + TypeScript, публикация на GitHub Pages (`dist/`).
@@ -11,8 +11,9 @@
 - Пагинация каталога: по 24 позиции на страницу (`PAGE_SIZE = 24`), фильтрация по `"group"`, `is_published = true` и поиск по `name` / `sku`.
 
 ## Таблица `public.orders`
-- Поля при вставке с сайта: `customer_name`, `customer_phone`, `delivery_city`, `delivery_address`, `items` (jsonb), `subtotal`, `status: 'new'`.
-- RLS: `anon` разрешен только `INSERT` в `orders` и `SELECT` опубликованных строк в `products`.
+- Поля при вставке с сайта: `customer_phone` (обязательно), `customer_name`, `delivery_city`, `delivery_address` (необязательны, допускают `NULL`), `items` (jsonb), `subtotal`, `status: 'new'`, `has_preorder` (`boolean NOT NULL DEFAULT false`), `contact_channel` (`text`: `'whatsapp'`, `'phone'` или `null`).
+- Также в таблице присутствуют колонки `comment` и `customer_contact`.
+- RLS: `anon` разрешён `SELECT` опубликованных строк в `products`; для `orders` политика `Anyone can create an order` (`INSERT` для `anon, authenticated`) проверяет только непустой `customer_phone`, `subtotal >= 0` и `status = 'new'`.
 
 ## Шаги реализации
 - [x] Шаг 1. Настроены таблицы `products` и `orders`, политики RLS и тестовые товары с ракурсами в Supabase.
@@ -22,3 +23,4 @@
 - [x] Шаг 5. Добавить `public/.nojekyll` и `.github/workflows/deploy.yml` для деплоя на GitHub Pages.
 - [x] Шаг 6 — Оформление товаров под заказ
 - [x] Шаг 7 — Страница «Контакты» и карта мастерской
+- [x] Шаг 8 — Единое название «Этномастерская «Балхар»» и упрощённая форма заказа (обязателен только телефон, чипы городов)
