@@ -2,6 +2,9 @@
 
 ## Стек и архитектура
 - Фронтенд: Vite + React + TypeScript, публикация на GitHub Pages (`dist/`).
+- Репозиторий: `https://github.com/balhar-etno/shop` (`balhar-etno/shop`), `git remote origin` → `https://github.com/balhar-etno/shop.git`.
+- Адрес витрины (GitHub Pages): `https://balhar-etno.github.io/shop/`; в `vite.config.ts` задан `base: '/shop/'`.
+- Имя локальной папки (`D:\Antigravity_Projects\balhar-storefront`) и поле `"name": "balhar-storefront"` в `package.json` и `package-lock.json` намеренно оставлены без изменений.
 - База данных: Supabase (`pottery-pos`), таблицы `public.products` и `public.orders`.
 - Фотографии: прямые URL на ракурсы в `products.images` (`[{"url": "...", "label": "..."}]`) с фолбэком на `products.image`.
 
